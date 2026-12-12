@@ -12,9 +12,16 @@ redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
 logger = logging.getLogger(__name__)
 
 
-def cache_key(question: str, top_k: int) -> str:
-    raw = json.dumps({"q": question.strip(), "k": top_k}, sort_keys=True).encode()
-    return "rag:answer:" + hashlib.sha256(raw).hexdigest()
+def cache_key(question: str, top_k: int, *, revision: str) -> str:
+    inputs = {
+        "revision": revision,
+        "question": question.strip(),
+        "top_k": top_k,
+        "chat": settings.openai_chat_model,
+        "embedding": settings.openai_embedding_model,
+    }
+    raw = json.dumps(inputs, sort_keys=True).encode()
+    return "rag:answer:v2:" + hashlib.sha256(raw).hexdigest()
 
 
 async def get_cached(key: str) -> dict | None:

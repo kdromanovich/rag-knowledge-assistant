@@ -98,3 +98,15 @@ This is a portfolio-grade reference implementation, not a claim of a live custom
 ## License
 
 MIT
+
+## Reproducible search evaluation
+
+Run `python -m app.evaluation` with Python 3.12. This offline reference ranks five short helpdesk documents for five labeled questions. A general overview competes with dedicated refund and shipping policies. The JSON report lists sources, first relevant rank, top-1 hit rate, mean fraction of relevant sources in the first two results (Recall@2) and mean reciprocal first-hit rank (MRR@2, zero on a miss). The fixture uses deterministic keyword vectors. These scores measure the ranking contract only. They cannot predict accuracy on real documents or the quality of generated answers.
+
+Run `pytest -q` with the isolated, empty PostgreSQL/pgvector and Redis services configured in CI. The integration test sends the same fixture through FastAPI, checks the document IDs behind citations and exercises a cached refund question across both a simulated aborted upload and a committed upload.
+
+## Cache consistency and upgrades
+
+Startup creates and seeds a single `corpus_revision` table alongside existing documents. Each ingestion replaces its token inside the same transaction as the chunks. A question reads the token once before cache lookup. A late completion can only fill its original namespace. Old answers expire by TTL. Each request costs a small database read, including hits. The v2 key also includes model names and ignores legacy cache entries.
+
+Upgrade all API writers together with ingestion paused. Older writers and direct SQL edits bypass token rotation. Any future delete or reindex path must call `advance_corpus_revision` in its transaction. After restoring a database snapshot, rotate the token before serving traffic. This design assumes one shared corpus. Reads already in flight during a commit can finish against their prior view.

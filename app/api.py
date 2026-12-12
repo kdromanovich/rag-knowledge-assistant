@@ -9,7 +9,7 @@ from app.db import get_session
 from app.files import extract_text
 from app.schemas import ChatRequest, ChatResponse, IngestResponse
 from app.security import require_api_key
-from app.service import chat, ingest_document
+from app.service import chat, ingest_document, read_corpus_revision
 
 router = APIRouter()
 settings = get_settings()
@@ -53,8 +53,10 @@ async def ingest(file: UploadFile = File(...), session: AsyncSession = Depends(g
 @router.post("/v1/chat", response_model=ChatResponse, dependencies=[Depends(require_api_key)])
 async def ask(payload: ChatRequest, session: AsyncSession = Depends(get_session)):
     top_k = payload.top_k or settings.top_k
-    key = cache_key(payload.question, top_k)
-    cached = await get_cached(key)
+    # Pin once. Even a late write from an in-flight request uses the old namespace.
+    revision = await read_corpus_revision(session)
+    key = cache_key(payload.question, top_k, revision=revision) if revision else None
+    cached = await get_cached(key) if key else None
     if cached:
         cached["cached"] = True
         return ChatResponse(**cached)
@@ -63,5 +65,6 @@ async def ask(payload: ChatRequest, session: AsyncSession = Depends(get_session)
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     result = {"answer": answer, "sources": sources, "cached": False}
-    await set_cached(key, result)
+    if key:
+        await set_cached(key, result)
     return ChatResponse(**result)

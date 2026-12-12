@@ -15,6 +15,15 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class CorpusRevision(Base):
+    """Single shared corpus. Replace its opaque generation on every committed write."""
+
+    __tablename__ = "corpus_revision"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    token: Mapped[str] = mapped_column(String(36), nullable=False)
+
+
 class Document(Base):
     __tablename__ = "documents"
 

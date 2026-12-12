@@ -1,12 +1,28 @@
+from uuid import uuid4
+
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chunking import chunk_text
 from app.config import get_settings
-from app.models import Chunk, Document
+from app.models import Chunk, CorpusRevision, Document
 from app.openai_client import answer_with_context, embed_texts
 
 settings = get_settings()
+
+
+async def read_corpus_revision(session: AsyncSession) -> str | None:
+    async with session.begin():
+        return await session.scalar(select(CorpusRevision.token).where(CorpusRevision.id == 1))
+
+
+async def advance_corpus_revision(session: AsyncSession) -> None:
+    # Concurrent ingests serialize here. A rollback discards both data and generation.
+    stmt = insert(CorpusRevision).values(id=1, token=str(uuid4()))
+    await session.execute(
+        stmt.on_conflict_do_update(index_elements=["id"], set_={"token": stmt.excluded.token})
+    )
 
 
 async def ingest_document(
@@ -33,6 +49,7 @@ async def ingest_document(
                 embedding=embedding,
             )
         )
+    await advance_corpus_revision(session)
     await session.commit()
     return document, len(chunks)
 
